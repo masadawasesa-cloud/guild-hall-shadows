@@ -247,18 +247,17 @@ function panelBase(title,sub){
 }
 function drawPanel(){
   const f=S.f;
-  if(S.panel==='clock'){ panelBase('GRANDFATHER CLOCK','Its belly only opens when the hands remember the bell.');
-    // clock face
-    ctx.beginPath(); ctx.arc(640,330,95,0,7); ctx.fillStyle='#efe3c2'; ctx.fill();
-    ctx.lineWidth=8; ctx.strokeStyle='#6a4a22'; ctx.stroke();
-    for(let i=0;i<12;i++){ const a=i*Math.PI/6;
-      txt(String(i===0?12:i),640+76*Math.sin(a),330-76*Math.cos(a),16,'#3a2c14','center',true); }
-    const ha=((f.clockH%12)+f.clockM/60)*Math.PI/6, ma=f.clockM*Math.PI/30;
-    ctx.strokeStyle='#2a1e0c'; ctx.lineWidth=7; ctx.beginPath();
-    ctx.moveTo(640,330); ctx.lineTo(640+52*Math.sin(ha),330-52*Math.cos(ha)); ctx.stroke();
-    ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(640,330);
-    ctx.lineTo(640+78*Math.sin(ma),330-78*Math.cos(ma)); ctx.stroke();
+  if(S.panel==='clock'){
+    // One clock only: the painted grandfather clock, zoomed. Controls sit
+    // below it; no second drawn clock face.
+    ctx.fillStyle='rgba(6,6,12,.35)'; ctx.fillRect(0,0,W,H);
+    box(340,86,600,74,'rgba(18,15,26,.92)','#e8b34b');
+    txt('GRANDFATHER CLOCK',640,116,26,'#f6ecd4','center',true);
+    txt('Its belly only opens when the hands remember the bell.',640,142,14,'#c9b98f','center');
+    btn(856,96,64,34,'✕ CLOSE',()=>{S.panel=null;});
+    box(520,424,240,52,'rgba(18,15,26,.92)','#e8b34b');
     txt(String(f.clockH).padStart(2,'0')+':'+String(f.clockM).padStart(2,'0'),640,452,30,'#ffe9b0','center',true);
+    box(360,478,560,112,'rgba(18,15,26,.92)','#5a4c30');
     btn(376,486,96,42,'HOUR −',()=>{f.clockH=(f.clockH+23)%24;step();sClick();});
     btn(480,486,96,42,'HOUR +',()=>{f.clockH=(f.clockH+1)%24;step();sClick();});
     btn(584,486,96,42,'MIN −',()=>{f.clockM=(f.clockM+59)%60;step();sClick();});
