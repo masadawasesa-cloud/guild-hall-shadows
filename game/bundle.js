@@ -48,12 +48,58 @@ const SPOTS = [
   [1040,390,170,270,'CABINET','cabinet'], [700,190,330,430,'GUILD DOOR · 3 LOCKS','door'],
   [600,210,85,190,'BANNER','banner'], [520,30,240,150,'CHANDELIER','chand'],
 ];
-let regions = []; // {x,y,w,h,fn}
+let regions = []; // {x,y,w,h,fn} — world (painting) coords
+let sRegions = []; // screen coords (HUD/panel)
 function reg(x,y,w,h,fn){ regions.push({x,y,w,h,fn}); }
+function regS(x,y,w,h,fn){ sRegions.push({x,y,w,h,fn}); }
+
+// ---- camera zoom panel: klik objek -> kamera geser+zoom; klik luar/Kembali -> zoom out ----
+const EASE = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2;
+const cam = { x:0, y:0, z:1 }, camFrom = { x:0, y:0, z:1 }, camTo_ = { x:0, y:0, z:1 };
+let camT = 1, camLast = 0, camSpot = null;
+const camBusy = () => camT < 1;
+const camZoomed = () => cam.z > 1.04 && camTo_.z > 1.04;
+// Hand-framed close-ups [centre-x, centre-y, zoom] in painting coords, so
+// each object — not its hotspot box — sits in the middle of the frame.
+const CAM = { shelf:[245,240,2.15], clock:[392,345,2.55], window:[528,315,2.0],
+  fire:[178,558,2.15], table:[635,625,1.55], barrel:[622,478,2.25],
+  cabinet:[1128,520,2.0], door:[865,398,1.65], banner:[642,300,2.35],
+  chand:[640,112,2.1] };
+function camTarget(spot){
+  const [cx,cy,z] = CAM[spot[5]] || [spot[0]+spot[2]/2, spot[1]+spot[3]/2, 1.8];
+  // clamp so the painting always covers the whole frame (no black edges)
+  return { z, x: Math.min(0, Math.max(W-W*z, W/2-cx*z)),
+              y: Math.min(0, Math.max(H-H*z, H/2-cy*z)) };
+}
+function camGo(spot){
+  camFrom.x=cam.x; camFrom.y=cam.y; camFrom.z=cam.z;
+  camSpot = spot[5];
+  Object.assign(camTo_, camTarget(spot));
+  camT = 0;
+}
+function camSet(id){ const spot=spotOf(id); if(!spot) return;
+  camSpot=id; Object.assign(cam, camTarget(spot));
+  Object.assign(camFrom, cam); Object.assign(camTo_, cam); camT=1; }
+function camOut(){ camFrom.x=cam.x; camFrom.y=cam.y; camFrom.z=cam.z;
+  camSpot = null;
+  camTo_.x=0; camTo_.y=0; camTo_.z=1; camT=0; }
+function camStep(now){
+  if(!camLast) camLast = now;
+  const dt = Math.min(0.05, (now-camLast)/1000); camLast = now;
+  if(camT >= 1){ cam.x=camTo_.x; cam.y=camTo_.y; cam.z=camTo_.z; return; }
+  camT = Math.min(1, camT + dt/0.38);
+  const e = EASE(camT);
+  cam.x = camFrom.x + (camTo_.x-camFrom.x)*e;
+  cam.y = camFrom.y + (camTo_.y-camFrom.y)*e;
+  cam.z = camFrom.z + (camTo_.z-camFrom.z)*e;
+}
+function spotOf(id){ for(const s of SPOTS) if(s[5]===id) return s; return null; }
 
 // ---- interactions ----
 function act(id){
   if(S.won||S.lost) return;
+  const spot = spotOf(id);
+  if(spot && !S.panel) camGo(spot); // zoom panel: kamera mendekat ke benda yang diklik
   const f=S.f; step(); sClick();
   if(id==='shelf'){
     if(!f.ledger){ f.ledger=true; give('ledger');
@@ -118,12 +164,15 @@ function wrap(s,x,y,maxW,size=15,color='#e8dcc0',lh=20){
   if(line) txt(line,x,yy,size,color); return yy; }
 function btn(x,y,w,h,label,fn,hot=false){
   box(x,y,w,h,hot?'#7a2e2e':'rgba(24,20,32,.92)',hot?'#e8b34b':'#8a7648');
-  txt(label,x+w/2,y+h/2,15,'#f6ecd4','center',true); reg(x,y,w,h,fn); }
+  txt(label,x+w/2,y+h/2,15,'#f6ecd4','center',true); regS(x,y,w,h,fn); }
 
 let flick=0;
-function draw(){
-  regions=[]; flick+=0.06;
+function draw(now){
+  regions=[]; sRegions=[]; flick+=0.06;
+  camStep(now);
   ctx.fillStyle='#0a0d12'; ctx.fillRect(0,0,W,H);
+  ctx.save();
+  ctx.translate(cam.x, cam.y); ctx.scale(cam.z, cam.z);
   if(img.complete&&img.naturalWidth) ctx.drawImage(img,0,0,W,H);
   // candle warmth + moon cool, breathing
   const g=ctx.createRadialGradient(640,300,80,640,300,760);
@@ -132,15 +181,22 @@ function draw(){
   if(S.won){ const wg=ctx.createRadialGradient(865,400,40,865,400,430);
     wg.addColorStop(0,'rgba(255,238,200,.75)'); wg.addColorStop(.55,'rgba(255,220,160,.35)');
     wg.addColorStop(1,'rgba(255,220,160,0)'); ctx.fillStyle=wg; ctx.fillRect(430,0,850,800); }
-  // hotspot labels
+  ctx.restore();
+  // Hotspot labels are drawn in SCREEN space at a constant size, so they
+  // never balloon with the camera. While zoomed, only the active object's
+  // label stays; the rest would just be clutter over the close-up.
   if(!S.panel&&!S.won) for(const [x,y,w,h,label,id] of SPOTS){
-    const tw=ctx.measureText(label).width;
+    reg(x,y,w,h,()=>act(id));
+    if(cam.z>1.04 && id!==camSpot) continue;
     ctx.font='700 11px Georgia,serif';
     const lw=ctx.measureText(label).width+16;
-    box(x+w/2-lw/2,y+6,lw,20,'rgba(12,10,20,.72)','rgba(232,179,75,.55)');
-    txt(label,x+w/2,y+16,11,'#f0d9a0','center',true);
-    reg(x,y,w,h,()=>act(id));
+    const sx=cam.x+(x+w/2)*cam.z, sy=cam.y+(y+6)*cam.z;
+    const lx=Math.min(W-lw-6, Math.max(6, sx-lw/2));
+    const ly=Math.min(632, Math.max(62, sy));
+    box(lx,ly,lw,20,'rgba(12,10,20,.72)','rgba(232,179,75,.55)');
+    txt(label,lx+lw/2,ly+10,11,'#f0d9a0','center',true);
   }
+  if(camZoomed()&&!S.panel&&!S.won&&!S.lost) btn(20,66,170,40,'◀ KEMBALI',()=>{ camOut(); sClick(); },true);
   drawHUD();
   if(S.panel) drawPanel();
   if(S.won) drawEnd(true); if(S.lost) drawEnd(false);
@@ -177,7 +233,7 @@ function drawHUD(){
         S.sel===id?'#e8b34b':'#5a4c30');
     if(id){ txt(ITEMS[id][1],x+52,y+16,18,'#fff','center');
       txt(ITEMS[id][0],x+52,y+37,11,'#f0d9a0','center',true);
-      reg(x,y,104,48,()=>{ S.sel=S.sel===id?null:id; sClick();
+      regS(x,y,104,48,()=>{ S.sel=S.sel===id?null:id; sClick();
         say(ITEMS[id][0]+(S.sel?' selected. Click where to use it.':' put away.')); }); }
     else txt('—',x+52,y+24,14,'#6a5f47','center'); }
 }
@@ -293,20 +349,30 @@ function drawEnd(won){
 cv.addEventListener('click',e=>{
   const r=cv.getBoundingClientRect();
   const x=(e.clientX-r.left)*W/r.width, y=(e.clientY-r.top)*H/r.height;
-  for(let i=regions.length-1;i>=0;i--){ const g=regions[i];
+  for(let i=sRegions.length-1;i>=0;i--){ const g=sRegions[i];
     if(x>=g.x&&x<=g.x+g.w&&y>=g.y&&y<=g.y+g.h){ g.fn(); return; } }
+  if(S.won||S.lost) return;
+  if(camZoomed()&&!S.panel){ camOut(); return; } // klik di luar saat zoom = zoom out
+  const wx=(x-cam.x)/cam.z, wy=(y-cam.y)/cam.z;
+  for(let i=regions.length-1;i>=0;i--){ const g=regions[i];
+    if(wx>=g.x&&wx<=g.x+g.w&&wy>=g.y&&wy<=g.y+g.h){ g.fn(); return; } }
 });
 setInterval(()=>{ if(!S.won&&!S.lost&&left()<=0&&!SHOT){ S.lost=true; S.panel=null; } },500);
 
 // deterministic staging for screenshots
-if(SHOT===2){ S.f.ledger=true; S.f.poker=true; S.f.map=true; give('ledger'); give('poker'); give('map');
-  S.moves=5; say('Ledger: founded 1347 — the bell tolled at 11:47.'); }
+if(SHOT===1){ S.f.ledger=true; S.f.poker=true; give('ledger'); give('poker');
+  S.moves=4; say('Ledger found: the bell last tolled at eleven forty-seven.'); }
+if(SHOT===2){ S.f.ledger=true; give('ledger');
+  S.moves=2; camSet('shelf');
+  say('Ledger: founded 1347 — the bell tolled at 11:47.'); }
 if(SHOT===3){ ['ledger','poker','map','smallKey','crank','silver'].forEach(give);
   Object.assign(S.f,{ledger:true,poker:true,map:true,goblet:true,smallKey:true,drawer:true,crank:true,
     clockH:11,clockM:47,clockOpen:true,silver:true,lock1:true,dial:[0,1,2]});
-  S.moves=11; S.panel='cabinet'; say('Silver lock open. The safe wants three beasts, oldest first.'); }
+  S.moves=11; S.panel='cabinet'; camSet('cabinet'); say('Silver lock open. The safe wants three beasts, oldest first.'); }
 if(SHOT===4){ ['ledger','poker','map','oil','smallKey','crank','silver','iron'].forEach(give);
   Object.assign(S.f,{ledger:true,poker:true,map:true,oil:true,crank:true,silver:true,iron:true,
     lock1:true,lock2:true,lock3:true,oiled:true,turns:3});
-  S.moves=16; S.won=true; say('Cold air, river mist, first light. You are out.'); }
+  S.moves=16; S.panel='door'; camSet('door');
+  say('Third turn — the bar lifts with a clang. ALL THREE OPEN.'); }
 img.onload=()=>draw(); if(img.complete) draw();
+window.__cam=()=>({x:cam.x,y:cam.y,z:cam.z,t:camT,panel:S.panel,spot:camSpot,msg:S.msg,inv:S.inv.slice()});
