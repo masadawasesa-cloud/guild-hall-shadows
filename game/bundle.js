@@ -61,7 +61,7 @@ const camBusy = () => camT < 1;
 const camZoomed = () => cam.z > 1.04 && camTo_.z > 1.04;
 // Hand-framed close-ups [centre-x, centre-y, zoom] in painting coords, so
 // each object — not its hotspot box — sits in the middle of the frame.
-const CAM = { shelf:[245,240,2.15], clock:[392,345,2.55], window:[528,315,2.0],
+const CAM = { shelf:[245,240,2.15], clock:[388,325,2.55], window:[528,315,2.0],
   fire:[178,558,2.15], table:[635,625,1.55], barrel:[622,478,2.25],
   cabinet:[1128,520,2.0], door:[865,398,1.65], banner:[642,300,2.35],
   chand:[640,112,2.1] };
